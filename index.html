@@ -131,7 +131,7 @@
     // fav 右下
     const fav = ASSETS.fav; const favX = W - fav.w; const favY = cv.height - fav.h; ctx.drawImage(fav.img, favX, favY);
     // umat：fav直上・右端揃え
-    const umat = ASSETS.umat; const umatX = W - umat.w; const umatY = favY - umat.h; ctx.drawImage(umat.img, umatX, umatY);
+    const umat = ASSETS.umat; const umatX = W - umat.w -100; const umatY = favY - umat.h; ctx.drawImage(umat.img, umatX, umatY);
     // o：umat内 (187,69) 中心
     const f = clampFrame(frameIndex); const o = ASSETS.o[f-1]; const oCX=umatX+187, oCY=umatY+69; ctx.drawImage(o.img, Math.round(oCX-o.w/2), Math.round(oCY-o.h/2));
     // logo：umat左上とlogo(1)の右上角一致
@@ -152,3 +152,4 @@
 </script>
 </body>
 </html>
+
