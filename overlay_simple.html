@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title></title>
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <style>
+    :root { --gap: 12px; --radius: 12px; }
+    * { box-sizing: border-box; }
+    body { margin:0; padding:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans JP", sans-serif; background:#0b0c0f; color:#f1f1f1; }
+    .wrap { max-width:560px; margin:0 auto; padding:16px; display:grid; gap:var(--gap); }
+    .card { background:#12141a; border:1px solid #1f2330; border-radius:var(--radius); padding:12px; box-shadow:0 4px 16px rgba(0,0,0,.3); }
+    canvas { width:100%; height:auto; display:block; background:#101216; border:1px dashed #2a3142; border-radius:var(--radius); }
+    .drop { border:2px dashed #445172; border-radius:var(--radius); padding:14px; text-align:center; color:#ccd4e3; background:#0f1218; cursor:pointer; }
+    .drop.dragover { background:#141a26; border-color:#8aa4ff; color:#e8edff; }
+    .controls { display:grid; gap:8px; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    button { width:100%; padding:12px; border-radius:10px; border:1px solid #2a3142; background:#151a22; color:#e8ecf6; font-size:16px; }
+    button.primary { background:#2b5cff; border-color:#2b5cff; color:#fff; }
+    .err { color:#ffb3b3; font-size:13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- プレビュー -->
+    <div class="card">
+      <canvas id="cv" width="832" height="468" aria-label="プレビュー"></canvas>
+    </div>
+
+    <!-- アップロード領域 -->
+    <div class="card">
+      <div id="drop" class="drop" tabindex="0" role="button" aria-label="画像の選択（タップまたはドラッグ&ドロップ）">
+        <strong>画像 の選択</strong>
+        <input id="file" type="file" accept="image/*" style="display:none" />
+      </div>
+      <div id="loadErr" class="err" style="display:none;margin-top:6px;"></div>
+    </div>
+
+    <!-- 操作 -->
+    <div class="card controls">
+      <div class="row">
+        <button id="btnDownload" class="primary">ダウンロード（PNG）</button>
+        <button id="btnReset">リセット</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  "use strict";
+
+  /*** DOM ***/
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d', { willReadFrequently:true });
+  const drop = document.getElementById('drop');
+  const fileInput = document.getElementById('file');
+  const btnDownload = document.getElementById('btnDownload');
+  const btnReset = document.getElementById('btnReset');
+  const loadErr = document.getElementById('loadErr');
+
+  /*** 設定 ***/
+  const TARGET_W = 832; // 背景の横幅にフィット
+  let bgBitmap = null;  // 画像（ImageBitmapまたはHTMLImageElement）
+  let bgW = 0, bgH = 0; // 元サイズ
+  const ASSETS = {
+    fav:  { src:'assets/fav_logos.png',  img:new Image(), w:0,  h:0  },
+    umat: { src:'assets/umat_k.png',     img:new Image(), w:0,  h:0  },
+    o:    [1,2,3,4].map(i=>({ src:`assets/o_${i}_58.png`,     img:new Image(), w:58,  h:58  })),
+    logo: [1,2,3,4].map(i=>({ src:`assets/logo_${i}_112.png`, img:new Image(), w:112, h:112 })),
+  };
+  let assetsReady=false;
+
+  /*** DnD / 選択 ***/
+  drop.addEventListener('click', ()=> fileInput.click());
+  drop.addEventListener('keydown', (e)=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); fileInput.click(); }});
+  ['dragenter','dragover'].forEach(type=> drop.addEventListener(type, e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.add('dragover'); }));
+  ['dragleave','drop'].forEach(type=> drop.addEventListener(type, e=>{ e.preventDefault(); e.stopPropagation(); drop.classList.remove('dragover'); }));
+  drop.addEventListener('drop', e=>{ const f=e.dataTransfer?.files?.[0]; if(f) handleFile(f); });
+  fileInput.addEventListener('change', e=>{ const f=e.target.files?.[0]; if(f) handleFile(f); });
+
+  /*** リセット ***/
+  btnReset.addEventListener('click', ()=>{ bgBitmap=null; bgW=0; bgH=0; fileInput.value=''; drawPreview(1,true); });
+
+  /*** ダウンロード(PNG) ***/
+  btnDownload.addEventListener('click', async ()=>{ const png=await exportPNG(); triggerDownload(png,'overlay.png'); });
+
+  /*** 画像読み込み ***/
+  async function handleFile(file){
+    loadErr.style.display='none'; loadErr.textContent='';
+    try{
+      if ('createImageBitmap' in window){
+        bgBitmap = await createImageBitmap(file, { imageOrientation:'from-image' });
+        bgW = bgBitmap.width; bgH = bgBitmap.height;
+      } else {
+        const url = URL.createObjectURL(file);
+        const img = await loadHTMLImage(url);
+        URL.revokeObjectURL(url);
+        bgBitmap = img; bgW = img.naturalWidth; bgH = img.naturalHeight;
+      }
+      drawPreview(1,true);
+    }catch(err){ loadErr.style.display='block'; loadErr.textContent='画像の読み込みに失敗しました。'; }
+  }
+  function loadHTMLImage(src){ return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=src; }); }
+
+  /*** 素材読み込み ***/
+  (async function preload(){
+    try{
+      const p=[];
+      [ASSETS.fav, ASSETS.umat].forEach(obj=> p.push(new Promise((res,rej)=>{ obj.img.onload=()=>{ obj.w=obj.img.naturalWidth; obj.h=obj.img.naturalHeight; res(); }; obj.img.onerror=rej; obj.img.src=obj.src; })) );
+      ASSETS.o.forEach(o=> p.push(new Promise((res,rej)=>{ o.img.onload=res; o.img.onerror=rej; o.img.src=o.src; })) );
+      ASSETS.logo.forEach(l=> p.push(new Promise((res,rej)=>{ l.img.onload=res; l.img.onerror=rej; l.img.src=l.src; })) );
+      await Promise.all(p); assetsReady=true; drawPreview(1,true);
+    }catch(err){ loadErr.style.display='block'; loadErr.textContent='素材の読み込みに失敗しました。'; assetsReady=false; drawPreview(1,true); }
+  })();
+
+  /*** 描画 ***/
+  function drawPreview(frameIndex=1, clear=true){
+    const W = TARGET_W; let H = cv.height;
+    if (bgBitmap && bgW>0){ const s=W/bgW; H=Math.round(bgH*s); } else { H=Math.round(W*9/16); }
+    if (cv.width!==W || cv.height!==H){ cv.width=W; cv.height=H; }
+    if (clear) ctx.clearRect(0,0,cv.width,cv.height);
+
+    // 背景
+    if (bgBitmap){ const s=W/bgW; const drawH=Math.round(bgH*s); ctx.drawImage(bgBitmap,0,0,W,drawH); }
+    else { ctx.fillStyle='#0f1218'; ctx.fillRect(0,0,W,H); }
+
+    if (!assetsReady) return;
+
+    // fav 右下
+    const fav = ASSETS.fav; const favX = W - fav.w; const favY = cv.height - fav.h; ctx.drawImage(fav.img, favX, favY);
+    // umat：fav直上・右端揃え
+    const umat = ASSETS.umat; const umatX = W - umat.w; const umatY = favY - umat.h; ctx.drawImage(umat.img, umatX, umatY);
+    // o：umat内 (187,69) 中心
+    const f = clampFrame(frameIndex); const o = ASSETS.o[f-1]; const oCX=umatX+187, oCY=umatY+69; ctx.drawImage(o.img, Math.round(oCX-o.w/2), Math.round(oCY-o.h/2));
+    // logo：umat左上とlogo(1)の右上角一致
+    const logo = ASSETS.logo[f-1]; ctx.drawImage(logo.img, umatX - logo.w +30 , umatY);
+  }
+
+  function clampFrame(i){ return Math.max(1, Math.min(4, i|0)); }
+
+  /*** PNG 出力 ***/
+  function exportPNG(){ drawPreview(1,true); return new Promise(res=> cv.toBlob(b=> res(b), 'image/png')); }
+
+  /*** DL ***/
+  function triggerDownload(blob, filename){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 250); }
+
+  // 初期描画
+  drawPreview(1,true);
+})();
+</script>
+</body>
+</html>
