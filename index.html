@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title></title>
+  <title>画像幅に合わせて自動フィットするキャンバス</title>
   <!-- CSP -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
   <style>
@@ -26,7 +26,8 @@
   <div class="wrap">
     <!-- プレビュー -->
     <div class="card">
-      <canvas id="cv" width="832" height="468" aria-label="プレビュー"></canvas>
+      <!-- 幅/高さ固定を外し、内部解像度はスクリプトで動的に設定 -->
+      <canvas id="cv" aria-label="プレビュー"></canvas>
     </div>
 
     <!-- アップロード領域 -->
@@ -61,7 +62,8 @@
   const loadErr = document.getElementById('loadErr');
 
   /*** 設定 ***/
-  const TARGET_W = 832; // 背景の横幅にフィット
+  // 画像が無い初期状態だけで使うデフォルト横幅（内部解像度）
+  const DEFAULT_W = 832;
   let bgBitmap = null;  // 画像（ImageBitmapまたはHTMLImageElement）
   let bgW = 0, bgH = 0; // 元サイズ
   const ASSETS = {
@@ -117,31 +119,42 @@
 
   /*** 描画 ***/
   function drawPreview(frameIndex=1, clear=true){
-    const W = TARGET_W; let H = cv.height;
-    if (bgBitmap && bgW>0){ const s=W/bgW; H=Math.round(bgH*s); } else { H=Math.round(W*9/16); }
+    // 画像があるときはその実寸（ピクセル）にキャンバス内部解像度を合わせる
+    const hasImg = !!(bgBitmap && bgW>0 && bgH>0);
+    const W = hasImg ? bgW : DEFAULT_W;
+    const H = hasImg ? bgH : Math.round(DEFAULT_W * 9 / 16);
+
     if (cv.width!==W || cv.height!==H){ cv.width=W; cv.height=H; }
     if (clear) ctx.clearRect(0,0,cv.width,cv.height);
 
     // 背景
-    if (bgBitmap){ const s=W/bgW; const drawH=Math.round(bgH*s); ctx.drawImage(bgBitmap,0,0,W,drawH); }
-    else { ctx.fillStyle='#0f1218'; ctx.fillRect(0,0,W,H); }
+    if (hasImg){
+      // スケーリング不要（キャンバスサイズ＝画像サイズ）
+      ctx.drawImage(bgBitmap, 0, 0, W, H);
+    } else {
+      ctx.fillStyle='#0f1218';
+      ctx.fillRect(0,0,W,H);
+    }
 
     if (!assetsReady) return;
 
     // fav 右下
-    const fav = ASSETS.fav; const favX = W - fav.w; const favY = cv.height - fav.h; ctx.drawImage(fav.img, favX, favY);
-    // umat：fav直上・右端揃え
-    const umat = ASSETS.umat; const umatX = W - umat.w -100; const umatY = favY - umat.h; ctx.drawImage(umat.img, umatX, umatY);
+    const fav = ASSETS.fav; const favX = W - fav.w; const favY = H - fav.h; ctx.drawImage(fav.img, favX, favY);
+    // umat：fav直上・右端揃え（右端から100px左にずらす仕様を維持）
+    const umat = ASSETS.umat; const umatX = W - umat.w - 100; const umatY = favY - umat.h; ctx.drawImage(umat.img, umatX, umatY);
     // o：umat内 (187,69) 中心
     const f = clampFrame(frameIndex); const o = ASSETS.o[f-1]; const oCX=umatX+187, oCY=umatY+69; ctx.drawImage(o.img, Math.round(oCX-o.w/2), Math.round(oCY-o.h/2));
     // logo：umat左上とlogo(1)の右上角一致
-    const logo = ASSETS.logo[f-1]; ctx.drawImage(logo.img, umatX - logo.w +30 , umatY);
+    const logo = ASSETS.logo[f-1]; ctx.drawImage(logo.img, umatX - logo.w + 30, umatY);
   }
 
   function clampFrame(i){ return Math.max(1, Math.min(4, i|0)); }
 
   /*** PNG 出力 ***/
-  function exportPNG(){ drawPreview(1,true); return new Promise(res=> cv.toBlob(b=> res(b), 'image/png')); }
+  function exportPNG(){
+    drawPreview(1,true);
+    return new Promise(res=> cv.toBlob(b=> res(b), 'image/png'));
+  }
 
   /*** DL ***/
   function triggerDownload(blob, filename){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 250); }
@@ -152,4 +165,3 @@
 </script>
 </body>
 </html>
-
